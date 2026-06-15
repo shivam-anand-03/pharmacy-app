@@ -1,0 +1,53 @@
+model Column {
+    id String @id @default(cuid())
+
+    // Basic Information
+    name         String @unique
+    manufacturer String
+
+    // Physical Dimensions
+    particleSize  Float
+    length        Float
+    innerDiameter Float
+
+    // Packing Material
+    poreSize   Float?
+    carbonLoad Float?
+    endcapped  Boolean?
+
+    // Tanaka Parameters
+    kPB       Float
+    alphaCH2  Float
+    alphaTO   Float
+    alphaCP   Float
+    alphaBP   Float
+    alphaBP27 Float?
+
+    // Ion Exchange Properties
+    ionCapacity   Float
+    ionCapacity27 Float?
+    ionCapacity76 Float?
+
+    // Extended Characterization
+    surfaceCoverage Float?
+    specificSurface Float?
+
+    // Stability
+    pHMin          Float?
+    pHMax          Float?
+    maxTemperature Float?
+
+    // Classification
+    usp   String?
+    phase String  @default("C18")
+
+    // Metadata
+    isActive Boolean @default(true)
+
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+
+    @@index([manufacturer])
+    @@index([phase])
+    @@index([manufacturer, phase])
+}

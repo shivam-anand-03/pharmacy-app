@@ -1,0 +1,20 @@
+model Compound {
+    id              String   @id @default(cuid())
+    name            String
+    smiles          String
+    pubchemCid      Int?
+    molecularWeight Float
+    logP            Float
+    tpsa            Float
+    hBondDonors     Int
+    hBondAcceptors  Int
+    rotatableBonds  Int
+    aromaticRings   Int
+    ringCount       Int      @default(0)
+    molecularFormula String  @default("")
+    createdAt       DateTime @default(now())
+    updatedAt       DateTime @updatedAt
+
+    @@index([name])
+    @@index([smiles])
+}
