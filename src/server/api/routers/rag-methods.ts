@@ -14,7 +14,10 @@ import {
   calculateMethodChromatogram,
   predictChromatogramForComposition,
 } from "@/server/utils/calculate-method";
-import { generateCalculationKey } from "@/server/utils/extract-time";
+import {
+  generateCacheKey,
+  generateCalculationKey,
+} from "@/server/utils/extract-time";
 
 export const ragMethodRouter = createTRPCRouter({
   // SEARCH AND EXTRACT DATA FROM RAG
@@ -258,8 +261,6 @@ export const ragMethodRouter = createTRPCRouter({
         update: {},
       });
 
-      // `threadKey` is the anchor the UI passes back to `predicRtFromComposition`
-      // so the user can tweak the A/B/C/D ratio without re-running the full sim.
       return { ...originalResult, threadKey: calculationKey };
     }),
 
@@ -308,6 +309,7 @@ export const ragMethodRouter = createTRPCRouter({
         compositionD,
         observedRetentionTimes,
       } = input;
+      console.log("Received input for predicRtFromComposition:", input);
       const cacheKey = `chromatogram:${threadId}`;
 
       // The original simulation context: the column, the analytes, the resolved
@@ -368,7 +370,7 @@ export const ragMethodRouter = createTRPCRouter({
           C: compositionC,
           D: compositionD,
         },
-        observedRetentionTimes
+        observedRetentionTimes,
       );
 
       console.log("Predicted chromatogram response:", response);

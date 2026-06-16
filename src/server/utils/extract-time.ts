@@ -63,3 +63,27 @@ export function generateCalculationKey(
 
   return crypto.createHash("sha256").update(payload).digest("hex");
 }
+
+export function generateCacheKey(
+  column: {
+    id: string;
+    length?: number;
+    internalDiameter?: number;
+    particleSize?: number;
+  },
+  compounds: unknown,
+  method: unknown,
+) {
+  const payload = JSON.stringify({
+    column: {
+      id: column.id,
+      length: column.length,
+      internalDiameter: column.internalDiameter,
+      particleSize: column.particleSize,
+    },
+    compounds,
+    method,
+  });
+
+  return crypto.createHash("sha256").update(payload).digest("hex");
+}

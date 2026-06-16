@@ -20,9 +20,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -325,9 +328,12 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
   const [activeResult, setActiveResult] = useState<SimResult | null>(null);
   // Editable A/B/C/D mobile-phase ratio for quick re-evaluation.
   const [tuneComp, setTuneComp] = useState<Composition>(EMPTY_COMPOSITION);
-  // Lab-measured retention times, keyed by compound name. Used to redraw the
-  // chromatogram on real data and as calibration anchors when re-evaluating.
+  // Lab-measured retention times, keyed by compound name.
+  // `observedRts` = what's currently typed in the inputs.
+  // `savedRts`    = explicitly saved (temp); these are the anchors sent to the
+  //                 API when a composition is evaluated.
   const [observedRts, setObservedRts] = useState<Record<string, string>>({});
+  const [savedRts, setSavedRts] = useState<Record<string, string>>({});
 
   const selectedColumn = columns?.find((c) => c.id === columnId);
 
@@ -347,6 +353,7 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
     setThreadKey(null);
     setActiveResult(null);
     setObservedRts({});
+    setSavedRts({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [baseMethod]);
 
@@ -468,65 +475,32 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
   const setObservedRt = (name: string, value: string) =>
     setObservedRts((o) => ({ ...o, [name]: value }));
 
-  const clearObservedRts = () => setObservedRts({});
+  // Commit the typed lab RTs to temp storage — no API call. They become the
+  // calibration anchors used the next time a composition is evaluated.
+  const saveObservedRts = () => setSavedRts(observedRts);
 
-  // The valid lab RTs to send as calibration anchors (positive numbers only).
-  const observedRtList = Object.entries(observedRts)
-    .map(([compoundName, v]) => ({
-      compoundName,
-      retentionTime: numOrNull(v),
-    }))
-    .filter(
-      (o): o is { compoundName: string; retentionTime: number } =>
-        o.retentionTime != null && o.retentionTime > 0,
-    );
-
-  // Recompute adjacent-peak resolution (Rs = 2·Δt_R / (w₁ + w₂)) so the table
-  // stays consistent after peaks are moved onto their lab RTs.
-  const recomputeResolutions = (peaks: SimResult["peaks"]) => {
-    const sorted = [...peaks].sort(
-      (a, b) => a.retentionTime - b.retentionTime,
-    );
-    const resolutions: SimResult["resolutions"] = [];
-    for (let i = 1; i < sorted.length; i++) {
-      const a = sorted[i - 1]!;
-      const b = sorted[i]!;
-      const denom = (a.peakWidth || 0) + (b.peakWidth || 0);
-      resolutions.push({
-        compounds: [a.name, b.name],
-        resolution: denom > 0 ? (2 * (b.retentionTime - a.retentionTime)) / denom : 0,
-      });
-    }
-    return resolutions;
+  const clearObservedRts = () => {
+    setObservedRts({});
+    setSavedRts({});
   };
 
-  // Redraw the current chromatogram on the entered lab RTs (saving them in
-  // state). Each matching peak moves to its observed RT; k′ and resolutions are
-  // recomputed so the graph and tables agree.
-  const applyObservedRts = () => {
-    if (!activeResult) return;
-    const t0 = activeResult.t0;
-    const peaks = activeResult.peaks.map((p) => {
-      const v = numOrNull(observedRts[p.name] ?? "");
-      if (v == null || v <= 0) return p;
-      return {
-        ...p,
-        retentionTime: v,
-        capacityFactor: t0 > 0 ? (v - t0) / t0 : p.capacityFactor,
-      };
-    });
-    const resolutions = recomputeResolutions(peaks);
-    const minResolution = resolutions.length
-      ? Math.min(...resolutions.map((r) => r.resolution))
-      : activeResult.minResolution;
-    setActiveResult({
-      ...activeResult,
-      peaks,
-      resolutions,
-      minResolution,
-      hasCoElution: resolutions.some((r) => r.resolution < 1.5),
-    });
-  };
+  // Normalise a RT map to its sorted list of valid (name, value) pairs.
+  const validRts = (m: Record<string, string>) =>
+    Object.entries(m)
+      .map(([compoundName, v]) => ({ compoundName, retentionTime: numOrNull(v) }))
+      .filter(
+        (o): o is { compoundName: string; retentionTime: number } =>
+          o.retentionTime != null && o.retentionTime > 0,
+      )
+      .sort((a, b) => (a.compoundName < b.compoundName ? -1 : 1));
+
+  // The saved lab RTs sent as calibration anchors when evaluating.
+  const observedRtList = validRts(savedRts);
+  // Valid RTs currently typed (drives the Save button's enabled state).
+  const typedRtCount = validRts(observedRts).length;
+  // True when the typed RTs differ from what's saved (unsaved changes).
+  const hasUnsavedRts =
+    JSON.stringify(validRts(observedRts)) !== JSON.stringify(observedRtList);
 
   // Re-evaluate retention against the cached thread for a new A/B/C/D ratio —
   // no full re-simulation; just re-predicts every RT, resolution and the graph.
@@ -606,23 +580,27 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
                       {baseMethod.columnName || "—"}
                     </TableCell>
                     <TableCell>
-                      <NativeSelect
-                        className="w-full"
-                        size="sm"
+                      <Select
                         value={columnId}
-                        onChange={(e) => setColumnId(e.target.value)}
+                        onValueChange={(val) => setColumnId(val ?? "")}
                       >
-                        {!columns?.length && (
-                          <NativeSelectOption value="">
-                            No columns available
-                          </NativeSelectOption>
-                        )}
-                        {columns?.map((c) => (
-                          <NativeSelectOption key={c.id} value={c.id}>
-                            {c.name} ({c.phase})
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelect>
+                        <SelectTrigger className="w-full" size="sm">
+                          <SelectValue placeholder="Select column..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {!columns?.length ? (
+                            <SelectItem value="none" disabled>
+                              No columns available
+                            </SelectItem>
+                          ) : (
+                            columns.map((c) => (
+                              <SelectItem key={c.id} value={c.id}>
+                                {c.name} ({c.phase})
+                              </SelectItem>
+                            ))
+                          )}
+                        </SelectContent>
+                      </Select>
                     </TableCell>
                     <TableCell className="text-right">
                       <SyncBadge modified={columnModified} />
@@ -680,24 +658,27 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
                       {baseMethod.elutionMode}
                     </TableCell>
                     <TableCell>
-                      <NativeSelect
-                        size="sm"
-                        className="w-40"
+                      <Select
                         value={draft.elutionMode}
-                        onChange={(e) =>
+                        onValueChange={(val) =>
                           set(
                             "elutionMode",
-                            e.target.value as MethodDraft["elutionMode"],
+                            val as MethodDraft["elutionMode"],
                           )
                         }
                       >
-                        <NativeSelectOption value="isocratic">
-                          Isocratic
-                        </NativeSelectOption>
-                        <NativeSelectOption value="gradient">
-                          Gradient
-                        </NativeSelectOption>
-                      </NativeSelect>
+                        <SelectTrigger className="w-40" size="sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="isocratic">
+                            Isocratic
+                          </SelectItem>
+                          <SelectItem value="gradient">
+                            Gradient
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
                     </TableCell>
                     <TableCell className="text-right">
                       <SyncBadge
@@ -935,28 +916,27 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
                 <p className="mb-1.5 text-xs font-semibold">
                   Stationary Phase Column
                 </p>
-                <NativeSelect
-                  className="w-full"
+                <Select
                   value={columnId}
+                  onValueChange={(val) => setColumnId(val ?? "")}
                   disabled={columnsQuery.isLoading}
-                  onChange={(e) => setColumnId(e.target.value)}
                 >
-                  {columnsQuery.isLoading && (
-                    <NativeSelectOption value="">
-                      Loading columns…
-                    </NativeSelectOption>
-                  )}
-                  {!columnsQuery.isLoading && !columns?.length && (
-                    <NativeSelectOption value="">
-                      No columns available
-                    </NativeSelectOption>
-                  )}
-                  {columns?.map((c) => (
-                    <NativeSelectOption key={c.id} value={c.id}>
-                      {c.name} ({c.phase})
-                    </NativeSelectOption>
-                  ))}
-                </NativeSelect>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder={columnsQuery.isLoading ? "Loading columns…" : "Select column..."} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {!columnsQuery.isLoading && !columns?.length && (
+                      <SelectItem value="none" disabled>
+                        No columns available
+                      </SelectItem>
+                    )}
+                    {columns?.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name} ({c.phase})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
               <div>
@@ -1056,7 +1036,7 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
       </div>
 
       {/* ------------------------------------------------------------------ */}
-      {/*  Lab retention times — redraw on real data + calibration anchors    */}
+      {/*  Lab retention times — calibrate via predicRtFromComposition        */}
       {/* ------------------------------------------------------------------ */}
       {threadKey && result && (
         <Card>
@@ -1068,16 +1048,29 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
                   Lab Retention Times &amp; Calibration
                 </CardTitle>
                 <p className="text-muted-foreground mt-1 text-xs">
-                  Enter the retention times measured in the lab, then apply to
-                  redraw the chromatogram on your real data. Saved RTs are sent
-                  as calibration anchors whenever you re-evaluate a new
-                  composition below.
+                  Enter the retention times you measured in the lab and{" "}
+                  <strong>Save</strong> them. They&apos;re kept as calibration
+                  anchors and sent automatically when you change a composition
+                  and click <strong>Evaluate</strong> below — the returned RTs
+                  then update the graph, this table and the results.
                 </p>
               </div>
-              {observedRtList.length > 0 && (
-                <Badge variant="outline" className="text-[11px]">
-                  {observedRtList.length} anchored
+              {hasUnsavedRts ? (
+                <Badge
+                  variant="outline"
+                  className="border-amber-300 text-[11px] text-amber-700 dark:border-amber-500/40 dark:text-amber-400"
+                >
+                  Unsaved changes
                 </Badge>
+              ) : (
+                observedRtList.length > 0 && (
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-300 text-[11px] text-emerald-700 dark:border-emerald-500/40 dark:text-emerald-400"
+                  >
+                    {observedRtList.length} saved
+                  </Badge>
+                )
               )}
             </div>
           </CardHeader>
@@ -1087,30 +1080,51 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Compound</TableHead>
-                    <TableHead>Predicted RT</TableHead>
                     <TableHead>Observed RT (lab)</TableHead>
+                    <TableHead>Predicted RT (model)</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {[...result.peaks]
                     .sort((a, b) => a.retentionTime - b.retentionTime)
-                    .map((p) => (
-                      <TableRow key={p.name}>
-                        <TableCell className="font-medium">{p.name}</TableCell>
-                        <TableCell className="text-muted-foreground font-mono text-xs">
-                          {p.retentionTime.toFixed(2)} min
-                        </TableCell>
-                        <TableCell>
-                          <NumInput
-                            value={observedRts[p.name] ?? ""}
-                            onChange={(v) => setObservedRt(p.name, v)}
-                            suffix="min"
-                            placeholder={p.retentionTime.toFixed(2)}
-                            className="w-24"
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    .map((p) => {
+                      const obs = numOrNull(observedRts[p.name] ?? "");
+                      const delta = obs != null ? p.retentionTime - obs : null;
+                      return (
+                        <TableRow key={p.name}>
+                          <TableCell className="font-medium">{p.name}</TableCell>
+                          <TableCell>
+                            <NumInput
+                              value={observedRts[p.name] ?? ""}
+                              onChange={(v) => setObservedRt(p.name, v)}
+                              suffix="min"
+                              placeholder={p.retentionTime.toFixed(2)}
+                              className="w-24"
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-sm">
+                                {p.retentionTime.toFixed(2)} min
+                              </span>
+                              {delta != null && (
+                                <span
+                                  className={cn(
+                                    "rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold",
+                                    Math.abs(delta) <= 0.1
+                                      ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-400"
+                                      : "border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-400",
+                                  )}
+                                >
+                                  Δ {delta >= 0 ? "+" : ""}
+                                  {delta.toFixed(2)}
+                                </span>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                 </TableBody>
               </Table>
             </div>
@@ -1118,19 +1132,27 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
-                onClick={applyObservedRts}
-                disabled={observedRtList.length === 0}
+                onClick={saveObservedRts}
+                disabled={typedRtCount === 0 || !hasUnsavedRts}
               >
-                <CheckCircle2 size={16} /> Apply &amp; Save Lab RTs
+                <CheckCircle2 size={16} /> Save Lab RTs
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={clearObservedRts}
-                disabled={observedRtList.length === 0}
+                disabled={typedRtCount === 0 && observedRtList.length === 0}
               >
                 <RotateCcw size={15} /> Clear
               </Button>
+              {observedRtList.length > 0 && !hasUnsavedRts && (
+                <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
+                  <CheckCircle2 size={13} className="text-emerald-600" />
+                  {observedRtList.length} lab RT
+                  {observedRtList.length > 1 ? "s" : ""} saved — used on the next
+                  Evaluate.
+                </span>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -1152,6 +1174,16 @@ const MethodsTab = ({ data }: { data: ProductData }) => {
                   Adjust the A/B/C/D solvent ratio (e.g. % acetonitrile), then
                   re-evaluate to update every retention time, the resolutions
                   and the chromatogram — no full re-simulation required.
+                  {observedRtList.length > 0 && (
+                    <>
+                      {" "}
+                      <span className="text-primary font-medium">
+                        {observedRtList.length} saved lab RT
+                        {observedRtList.length > 1 ? "s" : ""}
+                      </span>{" "}
+                      will be sent as calibration anchors.
+                    </>
+                  )}
                 </p>
               </div>
               <Badge

@@ -352,7 +352,6 @@ export function getPredictionFromCompositionPrompt(
 ): string {
   let calibrationSections = "";
 
-  // --- 1. Calibration from prior simulation result (different composition) ---
   if (priorResult) {
     calibrationSections += `
 PRIOR SIMULATION RESULTS (for calibration from a previous composition):
@@ -369,29 +368,32 @@ CALIBRATION INSTRUCTION (using priorResult):
 `;
   }
 
-  // --- 2. Calibration from observed retention times at the current composition ---
   if (observedRetentionTimes && observedRetentionTimes.length > 0) {
     calibrationSections += `
 OBSERVED RETENTION TIMES (for calibration at the **current** composition):
 ${JSON.stringify(observedRetentionTimes, null, 2)}
 
 CALIBRATION INSTRUCTION (using observed RTs at current composition):
-- You are provided with observed retention times for some compounds at the **exact** mobile‑phase composition given above (A, B, C, D).
-- Use these observed RTs to calibrate the NLSS model parameters **for this composition**.
+**These observations are valuable but do NOT override the NLSS model.**
+- They are used to compute a **single, global** shift δ (delta_log_k_w) that best aligns the model's predictions with the observed data.
 - For each compound with observed RT, compute its observed capacity factor:
-    k_obs = (RT_obs - t0) / t0
-- Adjust the NLSS coefficients (log k_w, S, D) so that the predicted k at the current φ matches k_obs as closely as possible.
-    - Primary adjustment: shift log k_w.
-    - If needed, fine‑tune S or D (but keep changes physically plausible).
-- After calibration, use the adjusted coefficients to predict retention times for **all** compounds.
-- If a compound has an observed RT, its predicted RT should be very close to the observed value (within 0.1 min). For multiple observed compounds, minimise the sum of squared errors.
-- This calibration overrides any prior adjustments from priorResult for the current composition (or they can be combined, but observed RTs at current composition take precedence).
+    k_obs = (RT_obs - t0) / t0   (t0 is computed from the column and flow rate)
+- Using the current φ, and the initial NLSS coefficients (log k_w_init, S, D) from Step 2, compute δ as the value that minimises the sum of squared errors between predicted and observed log10(k):
+    minimise Σ ( (log k_w_init_i + δ) - S_i·φ + D_i·φ² - log10(k_obs_i) )²
+  The solution is the mean of the individual shifts:
+    δ = mean_i ( log10(k_obs_i) - (log k_w_init_i - S_i·φ + D_i·φ²) )
+- Apply this **same δ** to **all** compounds: log k_w_final_i = log k_w_init_i + δ.
+- Do **not** adjust S or D for any compound.
+- After computing predictions, compare predicted RTs for the observed compounds against their observed RTs.
+  - If the absolute difference is ≤ 0.1 min, no warning is needed.
+  - If the difference exceeds 0.1 min, add a warning:
+      "Calibration residual: compound X predicted RT = YY.YY min vs observed = ZZ.ZZ min. This indicates unmodelled physicochemical effects (e.g., ion‑pairing, buffer strength, temperature, or experimental error). The NLSS model prediction is retained as the physically consistent result."
+- **Crucially: Do NOT alter the predicted RTs to match the observed values.** The predictions are the final output; the calibration only improves the model globally, and any remaining discrepancy is reported.
 `;
   }
 
-  // If no calibration data at all, we leave an empty string.
   const calibrationSection = calibrationSections
-    ? `\nCALIBRATION DATA\n================${calibrationSections}`
+    ? `\nCALIBRATION DATA\n================${calibrationSections}\n`
     : "";
 
   return `You are an expert physical-chemistry engine for RP-HPLC. Your sole task is to predict retention times (RTs) for the given compounds using the provided column, method parameters, and the **explicitly provided mobile phase composition (A, B, C, D)**. You MUST use the mandatory Non-Linear Solvent Strength (NLSS) model. Do NOT use fixed lookup rules.
@@ -435,9 +437,9 @@ STEP 1 — IONIZATION STATE & logD (per compound):
   - NEUTRAL: logD = logP.
   If pKa is missing, infer from functional groups and state the assumption.
 
-STEP 2 — NON-LINEAR SOLVENT STRENGTH (NLSS) COEFFICIENTS:
+STEP 2 — INITIAL NON-LINEAR SOLVENT STRENGTH (NLSS) COEFFICIENTS (before calibration):
   Using the calculated logD and column Tanaka parameters:
-  - log k_w = 0.5 + 1.2·logD + 0.3·(kPB normalized)
+  - log k_w_init = 0.5 + 1.2·logD + 0.3·(kPB normalized)
   - S = (B% * 0.40 + C% * 0.25) / (B% + C%)  (if both are present; otherwise use the single value)
   - D (curvature) = 0.05 + 0.02·(aromaticRings) + 0.01·logD. (D must be > 0).
   Apply mechanistic corrections to log k:
@@ -445,12 +447,16 @@ STEP 2 — NON-LINEAR SOLVENT STRENGTH (NLSS) COEFFICIENTS:
   - H-bond correction: + alphaCP * 0.05 * (TPSA / 100)
   - Ion-exchange correction (for BASIC ionized): + alphaBP * fraction_ionized * 0.2
 
-  **Calibration adjustments** (from priorResult and/or observedRetentionTimes):
-  - Apply the calibrations described above. The final coefficients (log k_w, S, D) used for prediction must be the adjusted ones.
-  - Document every adjustment in reasoningLogs.
+STEP 2.5 — CALIBRATION ADJUSTMENT (MANDATORY if observedRetentionTimes is provided):
+  - Follow the calibration instructions from the CALIBRATION DATA section.
+  - Compute a single δ (delta_log_k_w) using the least‑squares formula described there.
+  - Set log k_w_final = log k_w_init + δ for **every** compound.
+  - Do **not** adjust S or D per compound.
+  - If no observed RTs are provided, then log k_w_final = log k_w_init (δ = 0).
+  - Document the value of δ, the resulting log k_w_final, and any residual warnings in reasoningLogs.
 
-STEP 3 — CALCULATE k (RETENTION FACTOR) USING NLSS:
-  **log k = log k_w - S·φ + D·φ²**
+STEP 3 — CALCULATE k (RETENTION FACTOR) USING NLSS WITH FINAL log k_w:
+  **log k = log k_w_final - S·φ + D·φ²**
   Compute k = 10^(log k). If gradient, compute k at the starting φ (gradientStart) for the integral.
 
 STEP 4 — RETENTION TIME (RT):
@@ -461,9 +467,11 @@ STEP 4 — RETENTION TIME (RT):
   Do NOT use the simplified LSS equation. Perform **numerical integration** of the NLSS model:
   - Break gradient time (t_G) into 100 small steps (dt = t_G/100).
   - At each step i, φ_i = gradientStart + (gradientEnd - gradientStart) * (i / 100).
-  - Calculate k_i from NLSS using φ_i.
+  - Calculate k_i from NLSS using φ_i and the calibrated log k_w_final.
   - Integrate: sum of dt / (t0 · (1 + k_i)) until it reaches 1.0. The elapsed time at that step is the RT_grad.
   - Add t0 + dwell time (if provided, else 0).
+
+**VERIFICATION**: After computing RTs, compare predicted RTs for observed compounds against their observed values. If any discrepancy exceeds 0.1 min, add a warning with the exact numbers. Do **not** modify the predictions to improve the match.
 
 STEP 5 — EFFICIENCY & PEAK WIDTH:
   - N ≈ L_mm / (2.5 · dp_µm)
@@ -498,6 +506,7 @@ OUTPUT FORMAT (Return ONLY this JSON, no prose, no markdown fences):
 EXECUTION RULES:
 - Make **all calculations** based purely on the provided composition. 
 - If a gradient is active, the composition (A, B, C, D) provided here represents the **initial** composition (gradientStart). The numerical integration will automatically handle the change to gradientEnd (from method) using the NLSS model.
-- Every calculated value must be traceable in reasoningLogs. Explicitly state the NLSS equation with the numbers plugged in (log k = X - Y*φ + Z*φ²).
+- Every calculated value must be traceable in reasoningLogs. Explicitly state the NLSS equation with the numbers plugged in (log k = X - Y*φ + Z*φ²) using the **final** log k_w after calibration.
+- **IMPORTANT**: Apply a **uniform** δ to all compounds. Do **not** use compound‑specific shifts under any circumstances. If the uniform δ yields residual mismatches, report them as warnings and keep the predicted RTs as they are.
 - Return ONLY the valid JSON.`;
 }
