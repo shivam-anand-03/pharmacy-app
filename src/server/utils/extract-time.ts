@@ -1,3 +1,5 @@
+import crypto from "crypto";
+
 export const extractTargetCommentRT = (comment: string): number | null => {
   const cleanText = comment.trim().toLowerCase();
   if (!cleanText) return null;
@@ -47,3 +49,17 @@ export const extractMultipleTargetCommentRTs = (comment: string): number[] => {
 
   return [...new Set(values)].sort((a, b) => a - b);
 };
+
+export function generateCalculationKey(
+  column: unknown,
+  compounds: unknown,
+  method: unknown,
+) {
+  const payload = JSON.stringify({
+    column,
+    compounds,
+    method,
+  });
+
+  return crypto.createHash("sha256").update(payload).digest("hex");
+}

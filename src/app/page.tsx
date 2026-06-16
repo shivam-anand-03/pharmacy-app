@@ -1,9 +1,9 @@
-import React from 'react'
+import { redirect } from "next/navigation";
 
 const Page = () => {
-  return (
-    <div>Page</div>
-  )
-}
+  redirect("/pharmacopeia");
 
-export default Page
+  return null;
+};
+
+export default Page;

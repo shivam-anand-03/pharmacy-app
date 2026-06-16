@@ -52,10 +52,7 @@ const ResultView = ({ data, sources }: ResultViewProps) => {
           <MolecularTab data={data.molecularData} />
         </TabsContent>
         <TabsContent value="methods" className="mt-4">
-          <MethodsTab
-            assayMethod={data.assayMethod}
-            impurityMethod={data.impurityMethod}
-          />
+          <MethodsTab data={data} />
         </TabsContent>
         <TabsContent value="impurities" className="mt-4">
           <ImpuritiesTab impurities={data.impurities} />

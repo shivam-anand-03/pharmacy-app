@@ -1,5 +1,6 @@
 import { createCallerFactory, createTRPCRouter } from "@/server/api/trpc";
 import { ragMethodRouter } from "./routers/rag-methods";
+import { columnRouter } from "./routers/columns";
 
 /**
  * This is the primary router for your server.
@@ -8,6 +9,7 @@ import { ragMethodRouter } from "./routers/rag-methods";
  */
 export const appRouter = createTRPCRouter({
   ragMethods: ragMethodRouter,
+  columns: columnRouter,
 });
 
 // export type definition of API

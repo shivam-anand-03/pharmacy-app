@@ -102,6 +102,8 @@ export interface HplcMethod {
   particleSize: number;
   mobilePhaseA: string;
   mobilePhaseB: string;
+  mobilePhaseC?: string;
+  mobilePhaseD?: string;
   diluent: string;
   elutionMode: ElutionMode;
   organicPercent: number;

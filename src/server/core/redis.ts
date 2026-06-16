@@ -2,8 +2,7 @@ import { env } from "@/env";
 import Redis from "ioredis";
 
 let redis: Redis | null = null;
-
-export const getRedis = (): Redis => {
+ const getRedis = (): Redis => {
   if (!redis) {
     redis = new Redis({
       host: env.REDIS_HOST || "localhost",

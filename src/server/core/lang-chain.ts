@@ -22,7 +22,8 @@ const embeddings = new OpenAIEmbeddings({
   openAIApiKey: env.OPENAI_API_KEY,
 });
 
-const llm = new ChatAnthropic({
+
+export const llm = new ChatAnthropic({
   model: "claude-sonnet-4-6",
   temperature: 0.7,
   apiKey: env.ANTHROPIC_API_KEY!,

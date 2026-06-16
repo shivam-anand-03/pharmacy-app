@@ -23,8 +23,8 @@ const EmptyState = () => (
     <h2 className="text-lg font-semibold">Search the pharmacopeia</h2>
     <p className="text-muted-foreground mt-1 max-w-md text-sm">
       Enter any medicine, API, or salt form to retrieve its monograph data —
-      molecular descriptors, HPLC assay &amp; impurity methods, related substances
-      and source passages.
+      molecular descriptors, HPLC assay &amp; impurity methods, related
+      substances and source passages.
     </p>
   </div>
 );
@@ -63,9 +63,10 @@ const PharmacopeiaPage = () => {
   };
 
   const result = search.data as SearchResult | undefined;
+  console.log("Search result:", result);
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-8 md:px-8 md:py-12">
+    <div className="mx-auto w-full px-4 py-8 md:px-8 md:py-12">
       <header className="mb-8">
         <div className="flex items-center gap-3">
           <div className="bg-primary/10 flex h-11 w-11 items-center justify-center rounded-xl">
@@ -74,7 +75,8 @@ const PharmacopeiaPage = () => {
           <div>
             <h1 className="font-heading text-2xl font-bold">Pharmacopeia</h1>
             <p className="text-muted-foreground text-sm">
-              Search any medicine product for its full monograph &amp; HPLC method
+              Search any medicine product for its full monograph &amp; HPLC
+              method
             </p>
           </div>
         </div>

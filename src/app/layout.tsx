@@ -23,8 +23,8 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning className={cn("font-sans", geist.variable)}>
       <body className={appfonts}>
         <TRPCReactProvider>
-          <AppSidebar />
-          <div className="flex min-h-screen w-full flex-col bg-background md:pl-64">
+          {/* <AppSidebar /> */}
+          <div className="flex min-h-screen w-full flex-col bg-background ">
             <main>{children}</main>
           </div>
         </TRPCReactProvider>

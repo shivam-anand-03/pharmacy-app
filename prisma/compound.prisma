@@ -1,20 +1,21 @@
-model Compound {
-    id              String   @id @default(cuid())
-    name            String
-    smiles          String
-    pubchemCid      Int?
-    molecularWeight Float
-    logP            Float
-    tpsa            Float
-    hBondDonors     Int
-    hBondAcceptors  Int
-    rotatableBonds  Int
-    aromaticRings   Int
-    ringCount       Int      @default(0)
-    molecularFormula String  @default("")
-    createdAt       DateTime @default(now())
-    updatedAt       DateTime @updatedAt
+model Product {
+  id          String @id @default(cuid())
+  productName String
+  props       Json?
 
-    @@index([name])
-    @@index([smiles])
+  @@index([productName])
+}
+
+model Chromatogram {
+  id            String @id @default(cuid())
+  columnId      String
+  threadKey     String @unique
+  columnJson    Json
+  compoundsJson Json
+  methodJson    Json
+
+  resultJson Json
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
